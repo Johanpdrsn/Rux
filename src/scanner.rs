@@ -6,18 +6,18 @@ pub struct Scanner<'a> {
     source: &'a str,
     start: usize,
     current: usize,
-    line: i32,
+    line: u32,
     chars: Peekable<Chars<'a>>,
 }
 
 impl<'a> Scanner<'a> {
     pub fn new(source: &'a str) -> Self {
         Scanner {
-            source: source,
+            source,
             start: 0,
             current: 0,
             line: 1,
-            chars: source.chars().into_iter().peekable(),
+            chars: source.chars().peekable(),
         }
     }
 
@@ -43,16 +43,14 @@ impl<'a> Scanner<'a> {
                 '*' => self.make_token(TokenType::Star),
 
                 // Two-char tokens
-                '!' => self.make_token_if_matches(&'=', TokenType::BangEqual, TokenType::Bang),
-                '=' => self.make_token_if_matches(&'=', TokenType::EqualEqual, TokenType::Equal),
-                '<' => self.make_token_if_matches(&'=', TokenType::LessEqual, TokenType::Less),
-                '>' => {
-                    self.make_token_if_matches(&'=', TokenType::GreaterEqual, TokenType::Greater)
-                }
+                '!' => self.make_token_if_matches('=', TokenType::BangEqual, TokenType::Bang),
+                '=' => self.make_token_if_matches('=', TokenType::EqualEqual, TokenType::Equal),
+                '<' => self.make_token_if_matches('=', TokenType::LessEqual, TokenType::Less),
+                '>' => self.make_token_if_matches('=', TokenType::GreaterEqual, TokenType::Greater),
 
                 '"' => self.string(),
 
-                _ => self.make_error_token(&format!("Unexpected character: {}", c)),
+                _ => self.make_error_token("Unexpected character."),
             },
             None => self.make_eof_token(),
         }
@@ -69,24 +67,12 @@ impl<'a> Scanner<'a> {
                     self.advance();
                 }
                 Some('/') => {
-                    let iter_save = self.chars.clone();
-                    self.advance();
-                    match self.peek() {
-                        Some(&'/') => {
+                    if self.peek_next() == Some('/') {
+                        while !self.peek_matches('\n') && !self.is_eof() {
                             self.advance();
-                            loop {
-                                if self.peek_matches(&'\n') || self.is_eof() {
-                                    break;
-                                } else {
-                                    self.advance();
-                                }
-                            }
                         }
-                        _ => {
-                            self.current -= 1;
-                            self.chars = iter_save;
-                            break;
-                        }
+                    } else {
+                        break;
                     }
                 }
                 _ => break,
@@ -99,8 +85,6 @@ impl<'a> Scanner<'a> {
             line: self.line,
             token_type,
             data: Ok(Token {
-                start: self.start,
-                stop: self.current,
                 lexeme: &self.source[self.start..self.current],
             }),
         }
@@ -108,25 +92,26 @@ impl<'a> Scanner<'a> {
 
     fn make_identifier_token(&self) -> TokenResult<'a> {
         let lexeme = &self.source[self.start..self.current];
-        match lexeme {
-            "and" => self.make_token(TokenType::And),
-            "class" => self.make_token(TokenType::Class),
-            "else" => self.make_token(TokenType::Else),
-            "if" => self.make_token(TokenType::If),
-            "nil" => self.make_token(TokenType::Nil),
-            "or" => self.make_token(TokenType::Or),
-            "print" => self.make_token(TokenType::Print),
-            "return" => self.make_token(TokenType::Return),
-            "super" => self.make_token(TokenType::Super),
-            "var" => self.make_token(TokenType::Var),
-            "while" => self.make_token(TokenType::While),
-            "false" => self.make_token(TokenType::False),
-            "for" => self.make_token(TokenType::For),
-            "fun" => self.make_token(TokenType::Fun),
-            "this" => self.make_token(TokenType::This),
-            "true" => self.make_token(TokenType::True),
-            _ => self.make_identifier_token(),
-        }
+        let token_type = match lexeme {
+            "and" => TokenType::And,
+            "class" => TokenType::Class,
+            "else" => TokenType::Else,
+            "false" => TokenType::False,
+            "for" => TokenType::For,
+            "fun" => TokenType::Fun,
+            "if" => TokenType::If,
+            "nil" => TokenType::Nil,
+            "or" => TokenType::Or,
+            "print" => TokenType::Print,
+            "return" => TokenType::Return,
+            "super" => TokenType::Super,
+            "this" => TokenType::This,
+            "true" => TokenType::True,
+            "var" => TokenType::Var,
+            "while" => TokenType::While,
+            _ => TokenType::Identifier,
+        };
+        self.make_token(token_type)
     }
 
     fn identifier(&mut self) -> TokenResult<'a> {
@@ -140,7 +125,8 @@ impl<'a> Scanner<'a> {
         while self.peek_is_digit() {
             self.advance();
         }
-        if self.peek_matches(&'.') {
+        // Look for a fractional part only when '.' is followed by a digit.
+        if self.peek_matches('.') && self.peek_next().is_some_and(Scanner::is_digit) {
             self.advance();
             while self.peek_is_digit() {
                 self.advance();
@@ -150,21 +136,18 @@ impl<'a> Scanner<'a> {
     }
 
     fn string(&mut self) -> TokenResult<'a> {
-        // the first '"' of already consumed
+        // The opening '"' is already consumed.
         self.start += 1;
 
-        while !self.peek_matches(&'"') && !self.is_eof() {
-            if self.peek_matches(&'\n') {
+        while !self.peek_matches('"') && !self.is_eof() {
+            if self.peek_matches('\n') {
                 self.line += 1;
             }
             self.advance();
         }
 
         if self.is_eof() {
-            self.make_error_token(&format!(
-                "Unterminated string. Token: {:?}",
-                self.make_token(TokenType::String),
-            ))
+            self.make_error_token("Unterminated string.")
         } else {
             let return_token = self.make_token(TokenType::String);
             self.advance();
@@ -184,17 +167,13 @@ impl<'a> Scanner<'a> {
         TokenResult {
             line: self.line,
             token_type: TokenType::Eof,
-            data: Ok(Token {
-                start: self.start,
-                stop: self.current,
-                lexeme: "",
-            }),
+            data: Ok(Token { lexeme: "" }),
         }
     }
 
     fn make_token_if_matches(
         &mut self,
-        expected: &char,
+        expected: char,
         on_match: TokenType,
         otherwise: TokenType,
     ) -> TokenResult<'a> {
@@ -205,52 +184,46 @@ impl<'a> Scanner<'a> {
         }
     }
 
-    fn matches(&mut self, expected: &char) -> bool {
+    fn matches(&mut self, expected: char) -> bool {
         match self.peek() {
-            Some(c) => {
-                if c == expected {
-                    self.advance();
-                    true
-                } else {
-                    false
-                }
+            Some(&c) if c == expected => {
+                self.advance();
+                true
             }
-            None => false,
+            _ => false,
         }
     }
 
     fn advance(&mut self) -> Option<char> {
-        self.current += 1;
-        self.chars.next()
+        let c = self.chars.next()?;
+        self.current += c.len_utf8();
+        Some(c)
     }
 
     fn peek(&mut self) -> Option<&char> {
         self.chars.peek()
     }
 
-    fn is_eof(&mut self) -> bool {
-        self.peek() == None
+    fn peek_next(&self) -> Option<char> {
+        let mut iter = self.chars.clone();
+        iter.next()?;
+        iter.next()
     }
 
-    fn peek_matches(&mut self, expected: &char) -> bool {
-        match self.peek() {
-            Some(c) => c == expected,
-            _ => false,
-        }
+    fn is_eof(&mut self) -> bool {
+        self.peek().is_none()
+    }
+
+    fn peek_matches(&mut self, expected: char) -> bool {
+        self.peek() == Some(&expected)
     }
 
     fn peek_is_alpha(&mut self) -> bool {
-        match self.peek() {
-            Some(c) => Scanner::is_alpha(*c),
-            None => false,
-        }
+        self.peek().is_some_and(|&c| Scanner::is_alpha(c))
     }
 
     fn peek_is_digit(&mut self) -> bool {
-        match self.peek() {
-            Some(c) => Scanner::is_digit(*c),
-            None => false,
-        }
+        self.peek().is_some_and(|&c| Scanner::is_digit(c))
     }
 
     fn is_alpha(c: char) -> bool {
@@ -258,7 +231,7 @@ impl<'a> Scanner<'a> {
     }
 
     fn is_digit(c: char) -> bool {
-        c.is_digit(10)
+        c.is_ascii_digit()
     }
 }
 
@@ -270,57 +243,57 @@ mod tests {
     fn peek() {
         let source = String::from("1234");
         let mut scanner = scanner::Scanner::new(&source);
-        assert!(scanner.peek_matches(&'1'));
+        assert!(scanner.peek_matches('1'));
 
         assert_eq!(scanner.advance(), Some('1'));
-        assert!(scanner.peek_matches(&'2'));
+        assert!(scanner.peek_matches('2'));
 
         assert_eq!(scanner.advance(), Some('2'));
-        assert!(scanner.peek_matches(&'3'));
+        assert!(scanner.peek_matches('3'));
     }
 
     #[test]
     fn empty_source() {
-        assert_token(String::from(""), TokenType::Eof);
-        assert_token(String::from("    "), TokenType::Eof);
-        assert_token(String::from("\r\t\t 	"), TokenType::Eof);
-        assert_token(String::from("\n"), TokenType::Eof);
+        assert_token("", TokenType::Eof);
+        assert_token("    ", TokenType::Eof);
+        assert_token("\r\t\t \t", TokenType::Eof);
+        assert_token("\n", TokenType::Eof);
     }
 
     #[test]
     fn error_source() {
-        assert_error_token(String::from("%"));
-        assert_error_token(String::from("@"));
+        assert_error_token("%");
+        assert_error_token("@");
+        assert_error_token("\"unterminated");
     }
 
     #[test]
     fn single_chars() {
-        assert_token(String::from(""), TokenType::Eof);
-        assert_token(String::from("("), TokenType::LeftParen);
-        assert_token(String::from("}"), TokenType::RightBrace);
-        assert_token(String::from("-"), TokenType::Minus);
-        assert_token(String::from("+"), TokenType::Plus);
-        assert_token(String::from("/"), TokenType::Slash);
+        assert_token("", TokenType::Eof);
+        assert_token("(", TokenType::LeftParen);
+        assert_token("}", TokenType::RightBrace);
+        assert_token("-", TokenType::Minus);
+        assert_token("+", TokenType::Plus);
+        assert_token("/", TokenType::Slash);
     }
 
     #[test]
     fn double_chars() {
-        assert_token(String::from("=="), TokenType::EqualEqual);
-        assert_token(String::from("!="), TokenType::BangEqual);
-        assert_token(String::from(">"), TokenType::Greater);
-        assert_token(String::from(">="), TokenType::GreaterEqual);
+        assert_token("==", TokenType::EqualEqual);
+        assert_token("!=", TokenType::BangEqual);
+        assert_token(">", TokenType::Greater);
+        assert_token(">=", TokenType::GreaterEqual);
+        assert_token("<", TokenType::Less);
+        assert_token("<=", TokenType::LessEqual);
     }
 
     #[test]
     fn full_source() {
-        assert_tokens(String::from("+-"), &vec![TokenType::Plus, TokenType::Minus]);
+        assert_tokens("+-", &[TokenType::Plus, TokenType::Minus]);
+        assert_tokens("===", &[TokenType::EqualEqual, TokenType::Equal]);
         assert_tokens(
-            String::from("==="),
-            &vec![TokenType::EqualEqual, TokenType::Equal],
-        );
-        assert_tokens(
-            String::from("()\n{}"),
-            &vec![
+            "()\n{}",
+            &[
                 TokenType::LeftParen,
                 TokenType::RightParen,
                 TokenType::LeftBrace,
@@ -330,76 +303,77 @@ mod tests {
     }
 
     #[test]
-    fn coments() {
-        assert_tokens(String::from("//pepe"), &vec![]);
-        assert_tokens(String::from("+\n//pepe"), &vec![TokenType::Plus]);
-        assert_tokens(String::from("/\n"), &vec![TokenType::Slash]);
-        assert_tokens(String::from("/\n//pepe"), &vec![TokenType::Slash]);
-        assert_tokens(
-            String::from("/\n//pepe\n/"),
-            &vec![TokenType::Slash, TokenType::Slash],
-        );
+    fn comments() {
+        assert_tokens("//pepe", &[]);
+        assert_tokens("+\n//pepe", &[TokenType::Plus]);
+        assert_tokens("/\n", &[TokenType::Slash]);
+        assert_tokens("/\n//pepe", &[TokenType::Slash]);
+        assert_tokens("/\n//pepe\n/", &[TokenType::Slash, TokenType::Slash]);
     }
 
     #[test]
     fn strings() {
-        assert_token_lexeme(String::from("\"pepe\""), TokenType::String, "pepe");
-        assert_token_lexeme(String::from("\"pepe\"\n"), TokenType::String, "pepe");
-        assert_token_lexeme(String::from("\"pepe\"\n\n"), TokenType::String, "pepe");
-        assert_token_lexeme(String::from("\"\""), TokenType::String, "");
+        assert_token_lexeme("\"pepe\"", TokenType::String, "pepe");
+        assert_token_lexeme("\"pepe\"\n", TokenType::String, "pepe");
+        assert_token_lexeme("\"pepe\"\n\n", TokenType::String, "pepe");
+        assert_token_lexeme("\"\"", TokenType::String, "");
+        assert_token_lexeme("\"héllo 🌍\"", TokenType::String, "héllo 🌍");
     }
 
     #[test]
     fn numbers() {
-        assert_token_lexeme(String::from("0"), TokenType::Number, "0");
-        assert_token_lexeme(String::from("4"), TokenType::Number, "4");
-        assert_token_lexeme(String::from("42"), TokenType::Number, "42");
-        assert_token_lexeme(String::from("13.99"), TokenType::Number, "13.99");
+        assert_token_lexeme("0", TokenType::Number, "0");
+        assert_token_lexeme("4", TokenType::Number, "4");
+        assert_token_lexeme("42", TokenType::Number, "42");
+        assert_token_lexeme("13.99", TokenType::Number, "13.99");
+        assert_tokens(
+            "123.foo",
+            &[TokenType::Number, TokenType::Dot, TokenType::Identifier],
+        );
     }
 
     #[test]
     fn identifier() {
-        assert_token(String::from("class"), TokenType::Class);
-        // assert_token(String::from("if"), TokenType::If);
-        // assert_token(String::from("while"), TokenType::While);
-        // assert_token(String::from("true"), TokenType::True);
-        // assert_token(String::from("false"), TokenType::False);
+        assert_token("class", TokenType::Class);
+        assert_token("if", TokenType::If);
+        assert_token("while", TokenType::While);
+        assert_token("true", TokenType::True);
+        assert_token("false", TokenType::False);
 
-        // assert_token_lexeme(String::from("pepe"), TokenType::Identifier, "pepe");
-        // assert_token_lexeme(String::from("for1"), TokenType::Identifier, "for1");
-        // assert_token_lexeme(String::from("whiles"), TokenType::Identifier, "whiles");
+        assert_token_lexeme("pepe", TokenType::Identifier, "pepe");
+        assert_token_lexeme("for1", TokenType::Identifier, "for1");
+        assert_token_lexeme("whiles", TokenType::Identifier, "whiles");
+        assert_token_lexeme("_under_score", TokenType::Identifier, "_under_score");
     }
 
-    fn assert_token(source: String, expected_type: TokenType) {
-        let mut scanner = scanner::Scanner::new(&source);
+    fn assert_token(source: &str, expected_type: TokenType) {
+        let mut scanner = scanner::Scanner::new(source);
         let token = scanner.scan_token();
         assert_eq!(token.token_type, expected_type);
         assert_eq!(scanner.scan_token().token_type, TokenType::Eof);
     }
 
-    fn assert_token_lexeme(source: String, expected_type: TokenType, expected_lexeme: &str) {
-        let mut scanner = scanner::Scanner::new(&source);
+    fn assert_token_lexeme(source: &str, expected_type: TokenType, expected_lexeme: &str) {
+        let mut scanner = scanner::Scanner::new(source);
         let token = scanner.scan_token();
         let data = token.data.unwrap();
 
         assert_eq!(token.token_type, expected_type);
         assert_eq!(data.lexeme, expected_lexeme);
-
         assert_eq!(scanner.scan_token().token_type, TokenType::Eof);
     }
 
-    fn assert_tokens(source: String, expected_tokens: &Vec<TokenType>) {
-        let mut scanner = scanner::Scanner::new(&source);
+    fn assert_tokens(source: &str, expected_tokens: &[TokenType]) {
+        let mut scanner = scanner::Scanner::new(source);
         for expected in expected_tokens {
             let actual = scanner.scan_token();
             assert_eq!(actual.token_type, *expected);
         }
-
         assert_eq!(scanner.scan_token().token_type, TokenType::Eof);
     }
 
-    fn assert_error_token(source: String) {
-        let mut scanner = scanner::Scanner::new(&source);
+    fn assert_error_token(source: &str) {
+        let mut scanner = scanner::Scanner::new(source);
         let token = scanner.scan_token();
         assert!(token.data.is_err());
     }

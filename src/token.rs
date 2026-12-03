@@ -1,6 +1,6 @@
 #[derive(Clone, Debug)]
 pub struct TokenResult<'a> {
-    pub line: i32,
+    pub line: u32,
     pub token_type: TokenType,
     pub data: Result<Token<'a>, String>,
 }
@@ -8,21 +8,26 @@ pub struct TokenResult<'a> {
 impl<'a> TokenResult<'a> {
     pub fn invalid() -> Self {
         TokenResult {
-            line: -1,
+            line: 0,
             token_type: TokenType::Error,
             data: Err(String::from("Invalid")),
+        }
+    }
+
+    pub fn lexeme(&self) -> &'a str {
+        match &self.data {
+            Ok(tok) => tok.lexeme,
+            Err(_) => "",
         }
     }
 }
 
 #[derive(Clone, Debug)]
 pub struct Token<'a> {
-    pub start: usize,
-    pub stop: usize,
     pub lexeme: &'a str,
 }
 
-#[derive(PartialEq, Debug, Clone, Copy)]
+#[derive(PartialEq, Eq, Debug, Clone, Copy)]
 pub enum TokenType {
     // Single-character tokens.
     LeftParen,
@@ -37,7 +42,7 @@ pub enum TokenType {
     Slash,
     Star,
 
-    // one or two character tokens.
+    // One or two character tokens.
     Bang,
     BangEqual,
     Equal,
@@ -47,12 +52,12 @@ pub enum TokenType {
     Less,
     LessEqual,
 
-    // literals.
+    // Literals.
     Identifier,
     String,
     Number,
 
-    // keywords.
+    // Keywords.
     And,
     Class,
     Else,

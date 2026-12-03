@@ -1,50 +1,200 @@
+use crate::objects::Heap;
 use crate::value::Value;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UpvalueDesc {
+    pub index: usize,
+    pub is_local: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub enum OpCode {
     Constant(usize),
-    Negate,
+    Nil,
     True,
     False,
-    Nil,
-
+    Pop,
+    GetLocal(usize),
+    SetLocal(usize),
+    GetGlobal(usize),
+    DefineGlobal(usize),
+    SetGlobal(usize),
+    GetUpvalue(usize),
+    SetUpvalue(usize),
+    GetProperty(usize),
+    SetProperty(usize),
+    GetSuper(usize),
+    Equal,
+    Greater,
+    Less,
     Add,
     Subtract,
     Multiply,
     Divide,
     Not,
-
+    Negate,
+    Print,
+    Jump(usize),
+    JumpIfFalse(usize),
+    Loop(usize),
+    Call(usize),
+    Invoke(usize, usize),
+    SuperInvoke(usize, usize),
+    Closure(usize, Box<[UpvalueDesc]>),
+    CloseUpvalue,
     Return,
+    Class(usize),
+    Inherit,
+    Method(usize),
 }
-impl OpCode {
-    pub fn disassemble(&self, chunk: &Chunk, offset: usize) {
-        print!("{:04} ", offset);
 
-        // if offset > 0 {
-        print!("   | ");
-        // }
-        // else {
-        //     print!("{:4} ", chunk.lines[offset]);
-        // }
+impl OpCode {
+    pub fn disassemble(&self, chunk: &Chunk, offset: usize, heap: &Heap) {
+        eprint!("{:04} ", offset);
+
+        if offset > 0 && chunk.lines.get(offset) == chunk.lines.get(offset - 1) {
+            eprint!("   | ");
+        } else {
+            eprint!("{:4} ", chunk.get_line(offset));
+        }
 
         match self {
-            OpCode::Constant(constant_offset) => {
-                println!(
-                    "Constant     {constant_offset} '{:?}'",
-                    &chunk.constants[*constant_offset]
-                )
+            OpCode::Constant(idx) => {
+                eprintln!(
+                    "{:<16} {:4} '{}'",
+                    "OP_CONSTANT",
+                    idx,
+                    chunk.constants[*idx].format(heap)
+                );
             }
-            op => println!("{:?}", op),
+            OpCode::GetGlobal(idx) => {
+                eprintln!(
+                    "{:<16} {:4} '{}'",
+                    "OP_GET_GLOBAL",
+                    idx,
+                    chunk.constants[*idx].format(heap)
+                );
+            }
+            OpCode::DefineGlobal(idx) => {
+                eprintln!(
+                    "{:<16} {:4} '{}'",
+                    "OP_DEFINE_GLOBAL",
+                    idx,
+                    chunk.constants[*idx].format(heap)
+                );
+            }
+            OpCode::SetGlobal(idx) => {
+                eprintln!(
+                    "{:<16} {:4} '{}'",
+                    "OP_SET_GLOBAL",
+                    idx,
+                    chunk.constants[*idx].format(heap)
+                );
+            }
+            OpCode::GetProperty(idx) => {
+                eprintln!(
+                    "{:<16} {:4} '{}'",
+                    "OP_GET_PROPERTY",
+                    idx,
+                    chunk.constants[*idx].format(heap)
+                );
+            }
+            OpCode::SetProperty(idx) => {
+                eprintln!(
+                    "{:<16} {:4} '{}'",
+                    "OP_SET_PROPERTY",
+                    idx,
+                    chunk.constants[*idx].format(heap)
+                );
+            }
+            OpCode::GetSuper(idx) => {
+                eprintln!(
+                    "{:<16} {:4} '{}'",
+                    "OP_GET_SUPER",
+                    idx,
+                    chunk.constants[*idx].format(heap)
+                );
+            }
+            OpCode::Class(idx) => {
+                eprintln!(
+                    "{:<16} {:4} '{}'",
+                    "OP_CLASS",
+                    idx,
+                    chunk.constants[*idx].format(heap)
+                );
+            }
+            OpCode::Method(idx) => {
+                eprintln!(
+                    "{:<16} {:4} '{}'",
+                    "OP_METHOD",
+                    idx,
+                    chunk.constants[*idx].format(heap)
+                );
+            }
+            OpCode::GetLocal(slot) => eprintln!("{:<16} {:4}", "OP_GET_LOCAL", slot),
+            OpCode::SetLocal(slot) => eprintln!("{:<16} {:4}", "OP_SET_LOCAL", slot),
+            OpCode::GetUpvalue(slot) => eprintln!("{:<16} {:4}", "OP_GET_UPVALUE", slot),
+            OpCode::SetUpvalue(slot) => eprintln!("{:<16} {:4}", "OP_SET_UPVALUE", slot),
+            OpCode::Jump(jump) => {
+                eprintln!("{:<16} {:4} -> {}", "OP_JUMP", offset, offset + 1 + jump);
+            }
+            OpCode::JumpIfFalse(jump) => {
+                eprintln!(
+                    "{:<16} {:4} -> {}",
+                    "OP_JUMP_IF_FALSE",
+                    offset,
+                    offset + 1 + jump
+                );
+            }
+            OpCode::Loop(jump) => {
+                eprintln!(
+                    "{:<16} {:4} -> {}",
+                    "OP_LOOP",
+                    offset,
+                    (offset + 1).saturating_sub(*jump)
+                );
+            }
+            OpCode::Call(arg_count) => eprintln!("{:<16} {:4}", "OP_CALL", arg_count),
+            OpCode::Invoke(idx, arg_count) => {
+                eprintln!(
+                    "{:<16} ({} args) {:4} '{}'",
+                    "OP_INVOKE",
+                    arg_count,
+                    idx,
+                    chunk.constants[*idx].format(heap)
+                );
+            }
+            OpCode::SuperInvoke(idx, arg_count) => {
+                eprintln!(
+                    "{:<16} ({} args) {:4} '{}'",
+                    "OP_SUPER_INVOKE",
+                    arg_count,
+                    idx,
+                    chunk.constants[*idx].format(heap)
+                );
+            }
+            OpCode::Closure(idx, upvalues) => {
+                eprintln!(
+                    "{:<16} {:4} '{}'",
+                    "OP_CLOSURE",
+                    idx,
+                    chunk.constants[*idx].format(heap)
+                );
+                for uv in upvalues.iter() {
+                    let kind = if uv.is_local { "local" } else { "upvalue" };
+                    eprintln!("{:04}    |                     {} {}", offset, kind, uv.index);
+                }
+            }
+            op => eprintln!("{:?}", op),
         }
     }
 }
 
 #[derive(Debug, Clone)]
-
 pub struct Chunk {
     pub code: Vec<OpCode>,
     pub constants: Vec<Value>,
-    lines: Vec<u32>,
+    pub lines: Vec<u32>,
 }
 
 impl Chunk {
@@ -66,45 +216,33 @@ impl Chunk {
         self.constants.len() - 1
     }
 
-    pub fn read_constant(&self, offset: usize) -> &Value {
-        &self.constants[offset]
+    pub fn read_constant(&self, offset: usize) -> Value {
+        self.constants[offset]
     }
 
-    pub fn disassemble(&self, name: &str) {
-        println!("== {} ==", name);
-        let mut offset: usize = 0;
-        for op in &self.code {
-            op.disassemble(self, offset);
-            offset += 1;
+    pub fn get_line(&self, offset: usize) -> u32 {
+        self.lines.get(offset).copied().unwrap_or(0)
+    }
+
+    #[allow(dead_code)]
+    pub fn disassemble(&self, name: &str, heap: &Heap) {
+        eprintln!("== {} ==", name);
+        for (offset, op) in self.code.iter().enumerate() {
+            op.disassemble(self, offset, heap);
         }
-    }
-    pub fn emit(&mut self, op: OpCode) {
-        self.code.push(op);
-    }
-
-    pub fn emit_many(&mut self, ops: &mut Vec<OpCode>) {
-        self.code.append(ops);
-    }
-
-    pub fn emit_constant(&mut self, val: Value) {
-        let constant = self.add_constant(val);
-        self.emit(OpCode::Constant(constant));
-    }
-
-    /// Get a reference to the chunk's code.
-    pub fn code(&self) -> &[OpCode] {
-        self.code.as_ref()
     }
 
     pub fn op_count(&self) -> usize {
         self.code.len()
     }
 
-    pub fn op_get(&self, offset: usize) -> Option<&OpCode> {
-        self.code.get(offset)
-    }
-
     pub fn op_patch(&mut self, op_offset: usize, new_op: OpCode) {
         self.code[op_offset] = new_op;
+    }
+}
+
+impl Default for Chunk {
+    fn default() -> Self {
+        Self::new()
     }
 }

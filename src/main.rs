@@ -1,37 +1,38 @@
-use crate::interpreter::Interpreter;
 use std::{
     env, fs,
     io::{self, Write},
+    process,
 };
-mod chunk;
-mod compiler;
-mod interpreter;
-mod objects;
-mod precedence;
-mod scanner;
-mod stack;
-mod token;
-mod value;
-mod vm;
+
+use rux::{interpreter::Interpreter, vm::InterpretError};
 
 fn main() {
     let args: Vec<String> = env::args().collect();
     match args.len() {
         1 => repl(),
-        2 => run_file(args.get(1).unwrap()),
-        _ => panic!("Too many args!!!!"),
+        2 => run_file(&args[1]),
+        _ => {
+            eprintln!("Usage: rux [path]");
+            process::exit(64);
+        }
     }
 }
 
 fn run_file(path: &str) {
-    println!("Running file at {path}");
-    let contents = fs::read_to_string(path).expect("Something went wrong when reading the file");
-    run_source(&contents);
-}
+    let contents = match fs::read_to_string(path) {
+        Ok(c) => c,
+        Err(err) => {
+            eprintln!("Could not open file \"{}\": {}", path, err);
+            process::exit(74);
+        }
+    };
 
-fn run_source(source: &str) {
     let mut interpreter = Interpreter::new();
-    interpreter.interpret(source);
+    match interpreter.interpret(&contents) {
+        Ok(()) => {}
+        Err(InterpretError::CompileError) => process::exit(65),
+        Err(InterpretError::RuntimeError(_)) => process::exit(70),
+    }
 }
 
 fn repl() {
@@ -40,27 +41,23 @@ fn repl() {
 
     loop {
         print!("> ");
-        io::stdout().flush().expect("Failed to flush to stdout");
+        if io::stdout().flush().is_err() {
+            break;
+        }
 
-        let mut source = String::new();
-
-        loop {
-            let mut input = String::new();
-            match stdin.read_line(&mut input) {
-                Ok(_) => {
-                    input = input.to_string();
-                    if input.trim().is_empty() {
-                        break;
-                    } else {
-                        source.push_str(&input.trim_end());
-                    }
-                }
-                Err(error) => {
-                    println!("error: {error}");
-                    break;
-                }
+        let mut line = String::new();
+        match stdin.read_line(&mut line) {
+            Ok(0) => {
+                println!();
+                break;
+            }
+            Ok(_) => {
+                let _ = interpreter.interpret(&line);
+            }
+            Err(error) => {
+                eprintln!("error: {}", error);
+                break;
             }
         }
-        interpreter.interpret(&source);
     }
 }

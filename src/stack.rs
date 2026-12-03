@@ -1,12 +1,5 @@
-use crate::{
-    objects::StringObject,
-    value::Value,
-    vm::{InterpretResult, RuntimeError},
-};
-use std::{
-    fmt::{Display, Formatter, Result},
-    rc::Rc,
-};
+use crate::value::Value;
+
 #[derive(Debug)]
 pub struct Stack {
     values: Vec<Value>,
@@ -14,59 +7,59 @@ pub struct Stack {
 
 impl Stack {
     pub fn new() -> Self {
-        Stack { values: vec![] }
+        Stack {
+            values: Vec::with_capacity(256),
+        }
     }
 
     pub fn push(&mut self, value: Value) {
-        self.values.push(value)
+        self.values.push(value);
     }
 
-    pub fn pop(&mut self) -> InterpretResult<Value> {
-        self.values
-            .pop()
-            .ok_or(RuntimeError::new("Can't pop emty stack"))
+    pub fn pop(&mut self) -> Option<Value> {
+        self.values.pop()
     }
 
-    pub fn pop_number(&mut self) -> InterpretResult<f64> {
-        match self.pop()? {
-            Value::Number(n) => Ok(n),
-            v => Err(RuntimeError::new(&format!(
-                "Expected to pop a number but found '{}'.\n{}",
-                v, self
-            ))),
+    pub fn peek(&self, distance: usize) -> Option<Value> {
+        let len = self.values.len();
+        if distance < len {
+            Some(self.values[len - 1 - distance])
+        } else {
+            None
         }
     }
 
-    pub fn pop_string(&mut self) -> InterpretResult<Rc<StringObject>> {
-        match self.pop()? {
-            Value::String(s) => Ok(s),
-            v => Err(RuntimeError::new(&format!(
-                "Expected to pop a string but found '{}'.\n{}",
-                v, self
-            ))),
-        }
+    pub fn get(&self, index: usize) -> Value {
+        self.values[index]
     }
 
-    pub fn peek(&mut self) -> InterpretResult<&Value> {
-        self.values
-            .last()
-            .ok_or(RuntimeError::new("Tried to peek empty stack"))
+    pub fn set(&mut self, index: usize, value: Value) {
+        self.values[index] = value;
     }
 
-    pub fn contents(&self) -> &Vec<Value> {
-        &&self.values
+    pub fn len(&self) -> usize {
+        self.values.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.values.is_empty()
+    }
+
+    pub fn truncate(&mut self, len: usize) {
+        self.values.truncate(len);
+    }
+
+    pub fn clear(&mut self) {
+        self.values.clear();
+    }
+
+    pub fn as_slice(&self) -> &[Value] {
+        &self.values
     }
 }
 
-impl Display for Stack {
-    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
-        if self.contents().len() == 0 {
-            f.write_str("        <empty stack>\n")?;
-        } else {
-            for (i, val) in self.values.iter().enumerate() {
-                f.write_str(&format!("    [{i}]  {val}\n"))?;
-            }
-        }
-        Ok(())
+impl Default for Stack {
+    fn default() -> Self {
+        Self::new()
     }
 }
